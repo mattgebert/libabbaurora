@@ -24,16 +24,18 @@ public:
     Closes the serial port and deletes the serial object
 
     */
+  ~ABBAuroraSerial();
 
-  ~ABBAuroraSerial(void);
   /** @brief Begin communication
 
     Opens the serial port and sets communication parameters
 
     @param device The serial device, i.e. /dev/ttyUSB0
     @param baudrate The serial baud rate
+    // TODO: Change baudrate to be an unsigned int, for cross-platform compatibility.
     */
-  bool Begin(const std::string &device, const speed_t &baudrate);
+  [[nodiscard]]
+  bool Begin(const std::string &device, const speed_t& baudrate);
 
   /** @brief Read bytes
 
@@ -42,6 +44,7 @@ public:
     @param buffer Buffer to store the bytes
     @param length Number of bytes to read
     */
+  [[nodiscard]]
   int ReadBytes(uint8_t *buffer, const int &length);
 
   /** @brief Write bytes
@@ -51,6 +54,7 @@ public:
     @param buffer Buffer with bytes to send
     @param length Number of bytes to send
     */
+  [[nodiscard]]
   int WriteBytes(uint8_t const *buffer, const int &length);
 
   /** @brief Flush buffers
@@ -59,8 +63,8 @@ public:
     which is received but not read by the user
 
     */
-
   void Flush(void) const;
+
   /** @brief Return word
 
     Construct a word (2 bytes) from two single bytes
@@ -68,7 +72,7 @@ public:
     @param msb Most significant (left) byte
     @param lsb Least significant (right) byte
     */
-  uint16_t Word(const uint8_t &msb, const uint8_t &lsb) const;
+  [[nodiscard]] uint16_t Word(const uint8_t &msb, const uint8_t &lsb) const;
 
   /** @brief Calculate checksum
 
@@ -101,12 +105,20 @@ public:
     Returns the error message of a failure
 
     */
-  std::string GetErrorMessage(void);
+  [[nodiscard]]
+  std::string GetErrorMessage();
 
 private:
-  int SerialPort;           ///< Serial port number
+  int SerialPort = -1;           ///< Serial port number
   std::string ErrorMessage; ///< Error message string
   unsigned char Log;        ///< Log level
+
+  /** @brief Close the serial port
+
+    Closes the serial port and releases the device lock
+
+    */
+  void Close() noexcept;
 };
 
 #endif

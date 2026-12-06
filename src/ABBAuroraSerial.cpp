@@ -5,19 +5,28 @@
 #include <iomanip>
 #include <iostream>
 #include <sys/ioctl.h>
+#include <termios.h>
 #include <thread>
 #include <unistd.h>
 
 ABBAuroraSerial::ABBAuroraSerial(const unsigned char &log) : Log(log) {}
 
 ABBAuroraSerial::~ABBAuroraSerial(void) {
-  if (SerialPort) {
-    close(SerialPort);
-  }
+    Close();
+}
+
+void ABBAuroraSerial::Close() noexcept
+{
+    if (SerialPort >= 0) {
+        ioctl(SerialPort, TIOCNXCL);
+        close(SerialPort);
+        SerialPort = -1;
+    }
 }
 
 bool ABBAuroraSerial::Begin(const std::string &device,
-                            const speed_t &baudrate) {
+                            const speed_t& baudrate) {
+  Close();
   if (device.empty()) {
     ErrorMessage = "Serial device argument empty";
     return false;
@@ -27,6 +36,7 @@ bool ABBAuroraSerial::Begin(const std::string &device,
   if (SerialPort < 0) {
     ErrorMessage = std::string("Error opening device ") + device + ": " +
                    strerror(errno) + " (" + std::to_string(errno) + ")";
+    Close();
     return false;
   }
 
@@ -34,6 +44,7 @@ bool ABBAuroraSerial::Begin(const std::string &device,
   if (ret < 0) {
     ErrorMessage = std::string("Error getting device lock on") + device + ": " +
                    strerror(errno) + " (" + std::to_string(errno) + ")";
+    Close();
     return false;
   }
 
@@ -44,6 +55,7 @@ bool ABBAuroraSerial::Begin(const std::string &device,
   if (ret) {
     ErrorMessage = std::string("Error getting serial port attributes: ") +
                    strerror(errno) + " (" + std::to_string(errno) + ")";
+    Close();
     return false;
   }
 
@@ -64,14 +76,24 @@ bool ABBAuroraSerial::Begin(const std::string &device,
   if (ret != 0) {
     ErrorMessage = std::string("Error setting serial port attributes: ") +
                    strerror(errno) + " (" + std::to_string(errno) + ")";
+    Close();
     return false;
   }
-  tcflush(SerialPort, TCIOFLUSH);
+  if (tcflush(SerialPort, TCIOFLUSH) != 0) {
+    ErrorMessage = std::string("Error flushing serial port: ") +
+                   strerror(errno) + " (" + std::to_string(errno) + ")";
+    Close();
+    return false;
+  }
 
   return true;
 }
 
 int ABBAuroraSerial::ReadBytes(uint8_t *buffer, const int &length) {
+  if (SerialPort < 0) {
+    ErrorMessage = "Serial port not open";
+    return -1;
+  }
   int bytes_received, retval, iterations = 0;
   const int max_iterations = 1000;
   // std::chrono::steady_clock::time_point begin =
@@ -120,6 +142,10 @@ int ABBAuroraSerial::ReadBytes(uint8_t *buffer, const int &length) {
 }
 
 int ABBAuroraSerial::WriteBytes(uint8_t const *buffer, const int &length) {
+  if (SerialPort < 0) {
+    ErrorMessage = "Serial port not open";
+    return -1;
+  }
   int bytes_sent = 0;
 
   bytes_sent = write(SerialPort, buffer, length);
@@ -141,21 +167,33 @@ int ABBAuroraSerial::WriteBytes(uint8_t const *buffer, const int &length) {
   return bytes_sent;
 }
 
-void ABBAuroraSerial::Flush(void) const { tcflush(SerialPort, TCIOFLUSH); }
+void ABBAuroraSerial::Flush(void) const { 
+  if (SerialPort < 0) {
+    // ErrorMessage = "Serial port not open";
+    return;
+  }
+  tcflush(SerialPort, TCIOFLUSH); 
+}
 
 uint16_t ABBAuroraSerial::Word(const uint8_t &msb, const uint8_t &lsb) const {
   return ((msb & 0xFF) << 8) | lsb;
 }
 
+/* 
+  Cyclic Redundancy Check (CRC).
+  CRC-16/X-25 (also known as CRC-16/IBM-SDLC or CRC-16/ISO-HDLC).
+*/
 uint16_t ABBAuroraSerial::Crc16(uint8_t *data, const int &offset,
                                 const int &count) const {
+  // High and low bytes of the CRC-16-CCITT checksum are initialized to 0xFF.
   uint8_t BccLo = 0xFF;
   uint8_t BccHi = 0xFF;
 
   for (int i = offset; i < (offset + count); i++) {
-    uint8_t New = data[offset + i] ^ BccLo;
+    // Specific bitshifts relating to 0x1021 polynomial.
+    uint8_t New = data[i] ^ BccLo;
     uint8_t Tmp = New << 4;
-    New = Tmp ^ New;
+    New = Tmp ^ New; // XOR
     Tmp = New >> 5;
     BccLo = BccHi;
     BccHi = New ^ Tmp;
