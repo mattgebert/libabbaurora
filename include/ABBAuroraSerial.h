@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <termios.h>
+#include <gpiod.h>
 
 /** @brief Low level serial methods
 
@@ -16,8 +17,14 @@ public:
     Sets the log level of the class
 
     @param log set log level
+    @param gpio_chip The GPIO chip number, optional, default is -1 (no GPIO control).
+    @param gpio_line The GPIO line number, optional, default is -1 (no GPIO control).
     */
-  ABBAuroraSerial(const unsigned char &log);
+  ABBAuroraSerial(
+    const unsigned char &log,
+    int gpio_chip = -1,
+    int gpio_line = -1
+  );
 
   /** @brief Default destructor
 
@@ -113,12 +120,53 @@ private:
   std::string ErrorMessage; ///< Error message string
   unsigned char Log;        ///< Log level
 
+
   /** @brief Close the serial port
 
     Closes the serial port and releases the device lock
 
     */
   void Close() noexcept;
+
+  // RS-485 control for GPIO devices
+  int rs485_gpio_chip_ = -1;
+  int rs485_gpio_line_ = -1;
+  gpiod_chip* rs485_chip_ = nullptr;
+  gpiod_line_request* rs485_request_ = nullptr;
+  /** @brief Initialize RS-485 control
+
+    Initializes the RS-485 control for GPIO devices.
+
+    @return true if successful, false otherwise.
+    */
+  [[nodiscard]]
+  bool InitializeRs485Control();
+
+
+  /** @brief Close RS-485 control
+
+    Closes the RS-485 control for GPIO devices,
+    releasing the GPIO line and closing the GPIO chip.
+
+    */
+  void CloseRs485Control();
+
+  /** @brief Set transmit mode
+
+    Sets the RS-485 to transmit mode.
+
+    @return true if successful, false otherwise.
+    */
+  bool SetTransmitMode();
+
+  /** @brief Set receive mode
+
+    Sets the RS-485 to receive mode.
+
+    @return true if successful, false otherwise.
+    */
+  bool SetReceiveMode();
+
 };
 
 #endif
